@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Garuda: Final War</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Rajdhani:wght@600;700&family=VT323&display=swap');
+
+        body {
+            margin: 0;
+            background-color: #050505;
+            color: white;
+            font-family: 'Rajdhani', sans-serif;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            touch-action: none;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100%;
+            max-width: 960px;
+            aspect-ratio: 16/9;
+            box-shadow: 0 0 50px rgba(255, 0, 0, 0.4);
+            overflow: hidden;
+            border: 2px solid #444;
+            background-image: url('background.gif');
+            background-size: cover;
+            background-position: center;
+            background-color: #000b1a; 
+            transition: background-image 0.5s ease-in-out;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            background: transparent; 
+        }
+
+        /* UI Overlays */
+        #comms-box {
+            position: absolute;
+            top: 60px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 60%;
+            background: rgba(10, 0, 0, 0.9);
+            border: 2px solid #f00;
+            padding: 10px;
+            display: none;
+            font-family: 'VT323', monospace;
+            color: #f00;
+            z-index: 50;
+        }
+
+        #in-game-ui {
+            display: none;
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 0; left: 0;
+            pointer-events: none;
+        }
+
+        .hud-top {
+            display: flex;
+            justify-content: space-between;
+            padding: 20px;
+        }
+
+        .bar-wrap {
+            width: 220px;
+            height: 18px;
+            background: rgba(0,0,0,0.8);
+            border: 2px solid #f1c40f;
+            border-radius: 4px;
+        }
+        
+        .hp-fill { height: 100%; background: #c0392b; width: 100%; transition: width 0.2s; }
+        .boss-hp-fill { height: 100%; background: #8e44ad; width: 100%; transition: width 0.2s; }
+
+        .skill-bar {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 15px;
+            pointer-events: auto;
+        }
+
+        .skill-slot {
+            width: 50px;
+            height: 50px;
+            background: rgba(0,0,0,0.8);
+            border: 2px solid #f1c40f;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+        }
+
+        .cooldown-overlay {
+            position: absolute;
+            bottom: 0; width: 100%; height: 0%;
+            background: rgba(0,0,0,0.7);
+        }
+
+        #center-msg {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; flex-direction: column;
+            justify-content: center; align-items: center;
+            background: rgba(0,0,0,0.85);
+            z-index: 100;
+        }
+
+        .btn-start {
+            padding: 15px 40px;
+            background: #c0392b;
+            color: white;
+            font-family: 'Black Ops One';
+            border: none;
+            cursor: pointer;
+            font-size: 20px;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="gameCanvas"></canvas>
+    <div id="comms-box">
+        <div id="comms-text">MENDETEKSI PERGERAKAN MUSUH...</div>
+    </div>
+    <div id="center-msg">
+        <h1 style="font-family:'Black Ops One'; font-size:4rem; color:#f1c40f; text-align:center; margin:0;">GARUDA: FINAL WAR</h1>
+        <p style="text-align:center; padding: 0 20px;">Gunakan Panah untuk bergerak, Z untuk Tembak, X untuk Shield, dan C untuk Ultra</p>
+        <button class="btn-start" id="start-btn">MULAI BERTEMPUR</button>
+    </div>
+    <div id="in-game-ui">
+        <div class="hud-top">
+            <div>
+                <div style="font-size:12px; color:#f1c40f;">PERWIRA GARUDA</div>
+                <div class="bar-wrap"><div class="hp-fill" id="player-hp"></div></div>
+            </div>
+            <div id="boss-hud" style="display:none; flex-direction:column; align-items:flex-end;">
+                <div style="font-size:12px; color:#ff00ff;">JENDERAL SAMURAI</div>
+                <div class="bar-wrap" style="width:300px;"><div class="boss-hp-fill" id="boss-hp"></div></div>
+            </div>
+        </div>
+        <div class="skill-bar">
+            <div class="skill-slot">🔫<div class="cooldown-overlay" id="cd-1"></div></div>
+            <div class="skill-slot">🛡️<div class="cooldown-overlay" id="cd-2"></div></div>
+            <div class="skill-slot">💥<div class="cooldown-overlay" id="cd-3"></div></div>
+        </div>
+    </div>
+</div>
+
+<script>
+/** * KONFIGURASI ASSET
+ */
+const ASSETS_CONFIG = {
+    player: 'Avatar/1.png',
+    enemy: 'Avatar/2.png',
+    boss: 'Avatar/3.png',
+    bg1: 'Bg/background.gif',
+    bg2: 'Bg/background2.gif',
+    intro: 'Bg/intro.gif'
+};
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const WIDTH = 960;
+const HEIGHT = 540;
+canvas.width = WIDTH;
+canvas.height = HEIGHT;
+
+const Images = {
+    player: new Image(),
+    enemy: new Image(),
+    boss: new Image(),
+    loaded: { p: false, e: false, b: false }
+};
+
+function loadAssets() {
+    Images.player.src = ASSETS_CONFIG.player;
+    Images.player.onload = () => Images.loaded.p = true;
+    Images.enemy.src = ASSETS_CONFIG.enemy;
+    Images.enemy.onload = () => Images.loaded.e = true;
+    Images.boss.src = ASSETS_CONFIG.boss;
+    Images.boss.onload = () => Images.loaded.b = true;
+    
+    // Preload background assets
+    const bg1Preload = new Image(); bg1Preload.src = ASSETS_CONFIG.bg1;
+    const bg2Preload = new Image(); bg2Preload.src = ASSETS_CONFIG.bg2;
+    const introPreload = new Image(); introPreload.src = ASSETS_CONFIG.intro;
+}
+
+const Input = {
+    keys: {},
+    init() {
+        window.addEventListener('keydown', e => this.keys[e.code] = true);
+        window.addEventListener('keyup', e => this.keys[e.code] = false);
+    }
+};
+
+class Entity {
+    constructor(x, y, w, h) {
+        this.x = x; this.y = y; this.w = w; this.h = h;
+        this.vx = 0; this.vy = 0;
+        this.hp = 100; this.maxHp = 100;
+        this.dead = false; this.facingRight = true;
+        this.shield = 0;
+    }
+    physics() {
+        this.vy += 0.8;
+        this.x += this.vx;
+        this.y += this.vy;
+        
+        Map.blocks.forEach(b => {
+            if(this.x < b.x + b.w && this.x + this.w > b.x && this.y < b.y + b.h && this.y + this.h > b.y) {
+                if(this.vy > 0 && this.y + this.h - this.vy <= b.y) {
+                    this.y = b.y - this.h; this.vy = 0;
+                }
+            }
+        });
+        if(this.x < 0) this.x = 0;
+    }
+}
+
+class Player extends Entity {
+    constructor() {
+        super(100, 300, 50, 75);
+        this.cd = [0, 0, 0];
+    }
+    update() {
+        if(this.dead) return;
+        if(Input.keys['ArrowLeft']) { this.vx = -6; this.facingRight = false; }
+        else if(Input.keys['ArrowRight']) { this.vx = 6; this.facingRight = true; }
+        else this.vx *= 0.8;
+
+        if(Input.keys['ArrowUp'] && this.vy === 0) this.vy = -15;
+
+        if(Input.keys['KeyZ'] && this.cd[0] <= 0) { this.shoot(); this.cd[0] = 12; }
+        if(Input.keys['KeyX'] && this.cd[1] <= 0) { this.shield = 180; this.cd[1] = 200; }
+        if(Input.keys['KeyC'] && this.cd[2] <= 0) { this.ult(); this.cd[2] = 300; }
+
+        this.cd = this.cd.map(v => Math.max(0, v - 1));
+        if(this.shield > 0) this.shield--;
+        this.physics();
+        if(this.y > HEIGHT) this.takeDamage(999);
+        this.updateUI();
+    }
+    shoot() {
+        Game.projectiles.push(new Projectile(this.facingRight ? this.x + this.w : this.x, this.y + 30, this.facingRight ? 15 : -15, 0, true));
+    }
+    ult() {
+        Game.enemies.forEach(e => { if(Math.abs(e.x - this.x) < 600) e.takeDamage(100); });
+        Game.showComms("SYSTEM", "ULTRA BURST AKTIF!");
+    }
+    takeDamage(n) {
+        if(this.shield > 0) return;
+        this.hp -= n;
+        if(this.hp <= 0) { this.dead = true; Game.gameOver(); }
+    }
+    updateUI() {
+        const hpBar = document.getElementById('player-hp');
+        if(hpBar) hpBar.style.width = (this.hp/this.maxHp*100)+'%';
+        document.getElementById('cd-1').style.height = (this.cd[0]/12*100)+'%';
+        document.getElementById('cd-2').style.height = (this.cd[1]/200*100)+'%';
+        document.getElementById('cd-3').style.height = (this.cd[2]/300*100)+'%';
+    }
+    draw() {
+        ctx.save();
+        const screenX = this.x - Game.camera.x;
+        if(this.shield > 0) {
+            ctx.shadowBlur = 20; ctx.shadowColor = 'cyan';
+            ctx.strokeStyle = 'cyan'; ctx.lineWidth = 3;
+            ctx.strokeRect(screenX-5, this.y-5, this.w+10, this.h+10);
+        }
+        if(!this.facingRight) {
+            ctx.translate(screenX + this.w/2, 0);
+            ctx.scale(-1, 1);
+            ctx.translate(-(screenX + this.w/2), 0);
+        }
+        if(Images.loaded.p) ctx.drawImage(Images.player, screenX, this.y, this.w, this.h);
+        else { ctx.fillStyle = 'gold'; ctx.fillRect(screenX, this.y, this.w, this.h); }
+        ctx.restore();
+    }
+}
+
+class Enemy extends Entity {
+    constructor(x, y, isBoss = false, isClone = false) {
+        super(x, y, isBoss ? 100 : 50, isBoss ? 120 : 70);
+        this.isBoss = isBoss;
+        this.isClone = isClone;
+        this.hp = isBoss ? (isClone ? 200 : 1500) : 60;
+        this.maxHp = this.hp;
+        this.speed = isBoss ? (isClone ? 4 : 1.8) : 2.5; 
+        this.shootTimer = 0;
+        this.bossShieldTimer = 0;
+        this.isShielding = false;
+        this.cloned = false;
+    }
+    update() {
+        if(this.dead) return;
+        let dx = Game.player.x - this.x;
+        this.facingRight = dx > 0;
+        
+        if(Math.abs(dx) < 1200) { 
+            this.vx = dx > 0 ? this.speed : -this.speed;
+            
+            if(this.isBoss && !this.isClone) {
+                this.bossShieldTimer++;
+                this.isShielding = (this.bossShieldTimer % 400 < 200);
+
+                if(this.hp < this.maxHp * 0.3 && !this.cloned) {
+                    this.cloned = true;
+                    Game.enemies.push(new Enemy(this.x - 100, this.y, true, true));
+                    Game.enemies.push(new Enemy(this.x + 100, this.y, true, true));
+                    Game.showComms("SAMURAI", "KAGEBUNSHIN NO JUSTU!");
+                }
+            }
+
+            this.shootTimer++;
+            if(this.shootTimer % (this.isBoss ? (this.isClone ? 30 : 60) : 80) === 0) {
+                let angle = Math.atan2((Game.player.y + 30) - (this.y + 30), (Game.player.x + 25) - (this.x + this.w/2));
+                let pVx = Math.cos(angle) * (this.isBoss ? 10 : 8);
+                let pVy = Math.sin(angle) * (this.isBoss ? 10 : 0);
+                Game.projectiles.push(new Projectile(this.x + this.w/2, this.y + 30, pVx, pVy, false, this.isBoss));
+            }
+        }
+
+        this.physics();
+        if(this.isBoss && !this.isClone) {
+            document.getElementById('boss-hp').style.width = (this.hp/this.maxHp*100)+'%';
+        }
+    }
+    takeDamage(n) {
+        if(this.isBoss && this.isShielding && !this.isClone) return; 
+        this.hp -= n;
+        if(this.hp <= 0) {
+            this.dead = true;
+            Game.projectiles.forEach(p => { if(!p.isPlayer) p.active = false; });
+            if(this.isBoss && !this.isClone) Game.gameWin();
+        }
+    }
+    draw() {
+        const screenX = this.x - Game.camera.x;
+        ctx.save();
+        
+        if((this.isBoss && this.isShielding && !this.isClone) || this.isClone) {
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = '#8e44ad';
+            ctx.strokeStyle = '#8e44ad';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(screenX - 5, this.y - 5, this.w + 10, this.h + 10);
+        }
+
+        if(!this.facingRight) {
+            ctx.translate(screenX + this.w/2, 0);
+            ctx.scale(-1, 1);
+            ctx.translate(-(screenX + this.w/2), 0);
+        }
+        
+        let img = this.isBoss ? Images.boss : Images.enemy;
+        let loaded = this.isBoss ? Images.loaded.b : Images.loaded.e;
+        if(this.isClone) ctx.globalAlpha = 0.6;
+        
+        if(loaded) ctx.drawImage(img, screenX, this.y, this.w, this.h);
+        else { ctx.fillStyle = this.isBoss ? 'purple' : 'red'; ctx.fillRect(screenX, this.y, this.w, this.h); }
+        
+        ctx.restore();
+    }
+}
+
+class Projectile {
+    constructor(x, y, vx, vy, isPlayer, isBossShot = false) {
+        this.x = x; this.y = y; this.vx = vx; this.vy = vy;
+        this.isPlayer = isPlayer;
+        this.isBossShot = isBossShot;
+        this.active = true;
+        this.gravity = isBossShot ? 0.05 : 0;
+    }
+    update() {
+        this.vy += this.gravity;
+        this.x += this.vx; this.y += this.vy;
+        
+        const targets = this.isPlayer ? Game.enemies : [Game.player];
+        targets.forEach(t => {
+            if(!t.dead && this.x > t.x && this.x < t.x + t.w && this.y > t.y && this.y < t.y + t.h) {
+                t.takeDamage(this.isPlayer ? 20 : 10);
+                this.active = false;
+            }
+        });
+        if(Math.abs(this.x - Game.player.x) > 1200 || this.y > HEIGHT) this.active = false;
+    }
+    draw() {
+        ctx.fillStyle = this.isPlayer ? '#f1c40f' : (this.isBossShot ? '#8e44ad' : '#f00');
+        ctx.beginPath();
+        ctx.arc(this.x - Game.camera.x, this.y, this.isBossShot ? 7 : 5, 0, Math.PI*2);
+        ctx.fill();
+        if(this.isBossShot) {
+            ctx.strokeStyle = "white"; ctx.stroke();
+        }
+    }
+}
+
+const Map = {
+    blocks: [
+        {x: 0, y: 450, w: 6000, h: 200}, 
+        {x: 600, y: 320, w: 300, h: 40},
+        {x: 1200, y: 240, w: 300, h: 40},
+        {x: 2000, y: 320, w: 400, h: 40},
+        {x: 2800, y: 240, w: 300, h: 40}
+    ],
+    grassOffset: 0,
+    draw() {
+        this.grassOffset += 0.05; 
+        this.blocks.forEach(b => {
+            const camX = b.x - Game.camera.x;
+            ctx.fillStyle = '#5d4037';
+            ctx.fillRect(camX, b.y, b.w, b.h);
+            ctx.fillStyle = '#4e342e';
+            for(let i=0; i<b.w; i+=40) {
+                for(let j=20; j<b.h; j+=40) {
+                    if((i+j)%3==0) ctx.fillRect(camX+i, b.y+j, 10, 10);
+                }
+            }
+            const grassWidth = 15;
+            for(let gx = 0; gx < b.w; gx += grassWidth) {
+                const swing = Math.sin(this.grassOffset + (gx * 0.1)) * 3;
+                ctx.fillStyle = '#2e7d32'; 
+                ctx.beginPath();
+                ctx.moveTo(camX + gx, b.y);
+                ctx.lineTo(camX + gx + grassWidth, b.y);
+                ctx.lineTo(camX + gx + (grassWidth/2) + swing, b.y - 12);
+                ctx.fill();
+                ctx.fillStyle = '#4caf50'; 
+                ctx.beginPath();
+                ctx.moveTo(camX + gx + 3, b.y);
+                ctx.lineTo(camX + gx + grassWidth - 3, b.y);
+                ctx.lineTo(camX + gx + (grassWidth/2) + swing, b.y - 8);
+                ctx.fill();
+            }
+        });
+    }
+};
+
+const Game = {
+    player: null, enemies: [], projectiles: [], camera: {x: 0}, 
+    spawnTimer: 0, bossSpawned: false, running: false,
+    victoryPending: false, isIntro: false,
+
+    init() {
+        loadAssets();
+        Input.init();
+        document.getElementById('start-btn').onclick = () => this.handleStartSequence();
+    },
+
+    handleStartSequence() {
+        // Matikan loop game (jika ada sisa dari game sebelumnya)
+        this.running = false;
+        this.isIntro = true;
+        
+        // Bersihkan UI
+        document.getElementById('center-msg').style.display = 'none';
+        document.getElementById('in-game-ui').style.display = 'none';
+        
+        // Bersihkan Canvas agar tidak ada sisa gambar tanah/karakter
+        ctx.clearRect(0, 0, WIDTH, HEIGHT);
+        
+        const container = document.getElementById('game-container');
+        // Tampilkan gif intro
+        container.style.backgroundImage = `url('${ASSETS_CONFIG.intro}?t=${Date.now()}')`;
+
+        // Tunggu 5 detik
+        setTimeout(() => {
+            this.isIntro = false;
+            this.start();
+        }, 5000);
+    },
+
+    start() {
+        this.player = new Player();
+        this.enemies = [
+            new Enemy(600, 300), new Enemy(900, 300), 
+            new Enemy(1300, 300), new Enemy(1700, 300),
+            new Enemy(2000, 300)
+        ];
+        this.projectiles = [];
+        this.camera.x = 0;
+        this.spawnTimer = 0;
+        this.bossSpawned = false;
+        this.victoryPending = false;
+        this.running = true;
+        
+        // Ganti ke background permainan
+        const container = document.getElementById('game-container');
+        container.style.backgroundImage = `url('${ASSETS_CONFIG.bg1}')`;
+        
+        document.getElementById('center-msg').style.display = 'none';
+        document.getElementById('in-game-ui').style.display = 'block';
+        document.getElementById('boss-hud').style.display = 'none';
+        
+        // Mulai loop animasi
+        this.loop();
+    },
+
+    loop() {
+        if(!this.running || this.isIntro) return;
+        ctx.clearRect(0, 0, WIDTH, HEIGHT);
+
+        let targetX = this.player.x - 200;
+        this.camera.x += (targetX - this.camera.x) * 0.1;
+
+        this.spawnTimer++;
+        if(this.spawnTimer % 240 === 0 && !this.victoryPending) {
+            this.enemies.push(new Enemy(this.player.x + 900, 300));
+        }
+
+        if(this.player.x > 3500 && !this.bossSpawned) {
+            this.enemies.push(new Enemy(this.player.x + 1000, 200, true));
+            this.bossSpawned = true;
+            document.getElementById('boss-hud').style.display = 'flex';
+            this.showComms("BAHAYA", "JENDERAL SAMURAI MUNCUL!");
+        }
+
+        Map.draw();
+        this.player.update();
+        this.player.draw();
+        this.enemies = this.enemies.filter(e => !e.dead);
+        this.enemies.forEach(e => { e.update(); e.draw(); });
+        this.projectiles = this.projectiles.filter(p => p.active);
+        this.projectiles.forEach(p => { p.update(); p.draw(); });
+
+        requestAnimationFrame(() => this.loop());
+    },
+
+    showComms(sender, msg) {
+        const box = document.getElementById('comms-box');
+        document.getElementById('comms-text').innerText = `${sender}: ${msg}`;
+        box.style.display = 'block';
+        setTimeout(() => box.style.display = 'none', 3000);
+    },
+
+    gameOver() {
+        this.running = false;
+        this.showEnding("MISI GAGAL", "Garuda telah gugur dalam pertempuran...");
+    },
+
+    gameWin() {
+        if (this.victoryPending) return;
+        this.victoryPending = true;
+
+        const container = document.getElementById('game-container');
+        container.style.backgroundImage = `url('${ASSETS_CONFIG.bg2}')`;
+
+        this.showComms("SYSTEM", "JENDERAL SAMURAI BERHASIL DIKALAHKAN");
+
+        setTimeout(() => {
+            this.running = false;
+            this.showEnding("MISI BERHASIL", "Kemenangan mutlak bagi sang Garuda! Indonesia MERDEKA!");
+        }, 5000);
+    },
+
+    showEnding(t, d) {
+        document.getElementById('in-game-ui').style.display = 'none';
+        document.getElementById('center-msg').style.display = 'flex';
+        document.getElementById('center-msg').querySelector('h1').innerText = t;
+        document.getElementById('center-msg').querySelector('p').innerText = d;
+        document.getElementById('start-btn').innerText = "MULAI ULANG";
+    }
+};
+
+window.onload = () => Game.init();
+</script>
+</body>
+</html>
